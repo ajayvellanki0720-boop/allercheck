@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AllerCheck — allergenicity screening for novel proteins</title>
+<meta name="description" content="Paste a protein sequence, get an allergenic-risk score with the evidence behind it: which known allergen it resembles, the aligned region, the percent identity, and the source.">
+<style>
+  :root {
+    --bg: #ffffff;
+    --bg-soft: #f6f8fa;
+    --fg: #1f2328;
+    --fg-soft: #59636e;
+    --line: #d1d9e0;
+    --accent: #0969da;
+    --low: #1a7f37;
+    --med: #bf8700;
+    --high: #cf222e;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --bg-soft: #151b23; --fg: #e6edf3; --fg-soft: #9198a1;
+      --line: #3d444d; --accent: #4493f8; --low: #3fb950; --med: #d29922; --high: #f85149;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 24px; }
+  header { padding: 72px 0 48px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: clamp(2.2rem, 6vw, 3.2rem); line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.02em; }
+  .tagline { font-size: 1.2rem; color: var(--fg-soft); margin: 0 0 28px; max-width: 42ch; }
+  .btns { display: flex; gap: 12px; flex-wrap: wrap; }
+  .btn {
+    display: inline-block; padding: 10px 18px; border-radius: 6px; text-decoration: none;
+    font-weight: 600; font-size: 0.95rem; border: 1px solid var(--line); color: var(--fg);
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:hover { opacity: 0.88; }
+  h2 { font-size: 1.6rem; margin: 56px 0 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 1.1rem; margin: 32px 0 8px; }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); }
+  code, pre { font-family: var(--mono); font-size: 0.875em; }
+  pre {
+    background: var(--bg-soft); border: 1px solid var(--line); border-radius: 6px;
+    padding: 14px 16px; overflow-x: auto; line-height: 1.5;
+  }
+  code:not(pre code) { background: var(--bg-soft); padding: 0.15em 0.4em; border-radius: 4px; }
+  .callout {
+    border-left: 4px solid var(--high); background: var(--bg-soft);
+    padding: 16px 20px; border-radius: 0 6px 6px 0; margin: 28px 0;
+  }
+  .callout strong { color: var(--high); }
+  .bands { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 24px 0; }
+  .band { border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  .band .n { font: 700 1.7rem/1 var(--mono); }
+  .band .l { font-weight: 700; font-size: 0.85rem; letter-spacing: 0.06em; margin-top: 4px; }
+  .band p { font-size: 0.875rem; color: var(--fg-soft); margin: 8px 0 0; }
+  .band.low .n, .band.low .l { color: var(--low); }
+  .band.med .n, .band.med .l { color: var(--med); }
+  .band.high .n, .band.high .l { color: var(--high); }
+  table { width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 0.925rem; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-soft); }
+  .evidence {
+    background: var(--bg-soft); border: 1px solid var(--line); border-radius: 8px;
+    padding: 18px; overflow-x: auto; margin: 20px 0;
+  }
+  .evidence pre { background: none; border: none; padding: 0; margin: 0; font-size: 0.8rem; }
+  .hl { background: rgba(207,34,46,0.16); }
+  .ul { border-bottom: 2px solid var(--high); font-weight: 600; }
+  ol li, ul li { margin-bottom: 10px; }
+  .note { font-size: 0.9rem; color: var(--fg-soft); }
+  footer { margin-top: 72px; padding: 32px 0 56px; border-top: 1px solid var(--line); color: var(--fg-soft); font-size: 0.9rem; }
+  .steps { counter-reset: step; list-style: none; padding: 0; }
+  .steps li { counter-increment: step; position: relative; padding-left: 44px; margin-bottom: 24px; }
+  .steps li::before {
+    content: counter(step); position: absolute; left: 0; top: 1px;
+    width: 28px; height: 28px; border-radius: 50%; background: var(--bg-soft);
+    border: 1px solid var(--line); display: grid; place-items: center;
+    font: 600 0.85rem var(--mono);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>AllerCheck</h1>
+    <p class="tagline">Allergenicity screening for novel proteins — cultured meat, precision fermentation, engineered enzymes.</p>
+    <div class="btns">
+      <a class="btn primary" href="#start">Get started</a>
+      <a class="btn" href="#method">How it works</a>
+      <a class="btn" href="#limits">What it can't do</a>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <h2>The problem</h2>
+  <p>Novel food proteins are arriving faster than the tools to screen them. The regulatory bioinformatics screen is well defined — Codex Alimentarius 2003, the EFSA GMO panel — but awkward to run: the curated allergen databases sit behind registration, and the output is an alignment dump rather than an answer.</p>
+  <p>For a team shipping a precision-fermentation protein, the first question — <em>does this look like anything that makes people sick?</em> — has no good open answer.</p>
+  <p>AllerCheck is that first-pass answer, with its working shown. Paste a sequence, get a 0–100 score and a band, and see exactly which allergen it resembles, where, and by how much.</p>
+
+  <div class="bands">
+    <div class="band low"><div class="n">0–33</div><div class="l">LOW</div><p>No meaningful resemblance to the reference allergen set.</p></div>
+    <div class="band med"><div class="n">34–66</div><div class="l">MEDIUM</div><p>Some resemblance. Worth a closer look before you rely on it.</p></div>
+    <div class="band high"><div class="n">67–100</div><div class="l">HIGH</div><p>Strong resemblance to a known allergen. Treat as a flag for testing.</p></div>
+  </div>
+
+  <div class="callout">
+    <p><strong>A screening flag, not a diagnosis.</strong> A HIGH score means "this resembles a known allergen enough to deserve testing". It does not mean the protein causes allergy.</p>
+    <p style="margin:0"><strong>And a LOW score is not a safety claim.</strong> A genuinely novel protein with no relative in the reference set scores LOW <em>by construction</em> — that is precisely the blind spot sequence screening cannot see past.</p>
+  </div>
+
+  <h2 id="evidence">The evidence is the product</h2>
+  <p>A score on its own is unfalsifiable. Every AllerCheck result shows the alignment it came from, so you can disagree with it:</p>
+
+  <div class="evidence">
+<pre>  97.5%  Ara h 2 (Arachis hypogaea)
+         accession Q6PSU2  (UniProt KW-0020, reviewed)
+         query 31-110   allergen 41-120
+
+  query   31  <span class="hl ul">YKNTARICGENSIPVEWIAHQKGPGDFYYRFFAAHHGGLMHVHGHPLANQGFKDMLYWAY</span>
+              ||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
+  Q6PSU2  41  YKNTARICGENSIPVEWIAHQKGPGDFYYRFFAAHHGGLMHVHGHPLANQGFKDMLYWAY
+
+  query   91  <span class="hl">VE</span><span class="hl ul">LNLSMGSSGCKANPAVQN</span>
+                ||||||||||||||||||
+  Q6PSU2 101  MDLNLSMGSSGCKANPAVQN</pre>
+  </div>
+  <p class="note"><span class="hl">Shaded</span> = inside an 80-mer window over the identity threshold. <span class="ul">Underlined</span> = exact shared stretch of 8+ residues. The same highlighting is applied to the full sequence in the UI, so you can see at a glance which part of your protein is the problem.</p>
+
+  <h2 id="method">Three signals</h2>
+
+  <h3>1. The 80-mer identity screen — the regulatory rule</h3>
+  <p>Codex and EFSA ask for a sliding window of 80 amino acids scanned against known allergens; a window above <strong>35% identity</strong> flags possible cross-reactivity. AllerCheck runs this as a vectorised diagonal scan: every 80-residue window of the query against every 80-residue window of every database entry, at every offset.</p>
+  <p>It is <strong>ungapped</strong>, where the official screen uses gapped alignment. That makes it conservative — it misses gap-dependent homology rather than inventing matches. No window may straddle two database entries, and non-standard residues never count as matches.</p>
+
+  <h3>2. Exact shared stretches — the IgE epitope proxy</h3>
+  <p>The Codex tree also asks for an exact match of 6 or more contiguous residues. That criterion is <em>very</em> noisy: against ~10<sup>6</sup> reference residues, short exact matches arise constantly. So AllerCheck reports 8-mers and 6-mers separately, prints how many 6-mer hits you would expect <strong>by chance</strong> for a query of that length, collapses overlapping hits into maximal stretches, and weights 6-mer-only evidence at almost nothing.</p>
+
+  <h3>3. ESM-2 embeddings — remote homology</h3>
+  <p>The identity rule only sees homology that survives as literal residue matches. Proteins can share a fold, a surface and cross-reactive epitopes well below that threshold. AllerCheck embeds sequences with <code>esm2_t12_35M_UR50D</code> — the smallest ESM-2 checkpoint whose embeddings still separate protein families usefully, ~150 MB, comfortable on a laptop CPU — and searches the embedded reference set for nearest neighbours.</p>
+  <p>No FAISS: a few thousand vectors are faster and <em>exact</em> as a plain normalised matrix multiply.</p>
+  <p><strong>Calibrated against the sequence's own shuffles.</strong> A raw cosine similarity is not interpretable — amino-acid composition alone inflates it. So every query is screened alongside 16 shuffled copies of itself. Shuffling destroys order while preserving composition exactly, giving a per-query null: <em>how close does something with exactly this composition get by chance?</em> The reported signal is how many standard deviations the real sequence sits above its own null, so a composition-biased protein does not automatically look alarming.</p>
+
+  <h3>Fusion</h3>
+  <pre>final = strongest + (1 − strongest/100) × 0.5 × mean(other signals)</pre>
+  <p>The score is the strongest single signal, raised as the others agree. Agreement raises confidence but is never <em>required</em>, because any one of these screens can be the only one that fires for a real homolog. Consequences:</p>
+  <ul>
+    <li>Clearing the regulatory &gt;35% threshold alone lands in <strong>MEDIUM, never LOW</strong>. That is the one hard commitment the score makes.</li>
+    <li>Epitope evidence alone <strong>cannot reach HIGH</strong>.</li>
+    <li>With the embedding layer off, its weight is <strong>dropped</strong>, not counted as zero.</li>
+  </ul>
+  <p>There is deliberately <strong>no fitted model and no training set</strong>. A classifier would look more impressive and mean less: there is no credible labelled set of "proteins confirmed not to be allergens", so any reported accuracy would be an artifact of how the negatives were assembled. This is a transparent rubric — disagree with any constant and change it.</p>
+
+  <h2 id="data">The data</h2>
+  <p>The reference set is the <strong>UniProtKB allergen-keyword subset</strong>, fetched once and cached:</p>
+  <pre>https://rest.uniprot.org/uniprotkb/search
+  ?query=(keyword:KW-0020) AND (reviewed:true)
+  &amp;format=tsv</pre>
+  <p>The query and its timestamp are recorded alongside the cache, so any result traces to the exact reference set that produced it. UniProt was chosen because it is the only source with a stable, no-registration API — the demo reproduces on anyone's laptop. The trade-off is coverage; two better, curated sets need a manual download:</p>
+  <table>
+    <tr><th>Source</th><th>Where</th><th>Access</th></tr>
+    <tr><td><strong>AllergenOnline</strong><br><span class="note">FARRP, Univ. of Nebraska</span></td><td><a href="http://www.allergenonline.org/">allergenonline.org</a> → Database → FASTA</td><td>free registration, manual</td></tr>
+    <tr><td><strong>COMPARE</strong></td><td><a href="https://comparedatabase.org/">comparedatabase.org</a> → current-year FASTA</td><td>free, browser-only</td></tr>
+  </table>
+
+  <h2 id="start">Get started</h2>
+  <ol class="steps">
+    <li>
+      <strong>Install</strong>
+      <pre>git clone https://github.com/OWNER/allercheck.git
+cd allercheck
+pip install -r requirements.txt</pre>
+    </li>
+    <li>
+      <strong>Cache the reference set</strong> — about 2–3 MB, once.
+      <pre>python scripts/fetch_data.py</pre>
+    </li>
+    <li>
+      <strong>Screen something</strong>
+      <pre>python scripts/fetch_examples.py
+python scripts/screen.py examples/ara_h_2.fasta</pre>
+    </li>
+    <li>
+      <strong>Or open the UI</strong>
+      <pre>streamlit run app/streamlit_app.py</pre>
+    </li>
+  </ol>
+
+  <h2 id="limits">What it can't do</h2>
+  <p>Read these before quoting a score to anyone.</p>
+  <ol>
+    <li><strong>A LOW score is not a safety claim.</strong> A novel protein with no relative in the reference set scores LOW by construction — the case novel-food screening cares most about is the case this cannot see.</li>
+    <li><strong>Sequence similarity is not allergenicity.</strong> Cross-reactivity depends on conformational epitopes, digestive stability, dose, route of exposure, food matrix and the individual. None of that is in a sequence.</li>
+    <li><strong>The reference set is not the regulatory one.</strong> Anything absent from it cannot be matched.</li>
+    <li><strong>The identity scan is ungapped,</strong> so it under-reports gap-dependent homology.</li>
+    <li><strong>The 6-mer criterion is mostly noise,</strong> and is reported with its chance expectation for that reason.</li>
+    <li><strong>The embedding signal is calibrated, not validated.</strong> The shuffle-null makes scores comparable across queries; it does not establish that embedding proximity predicts cross-reactivity.</li>
+    <li><strong>The score's constants are reasoned, not fitted.</strong> They encode judgement about which evidence deserves weight, not measurements of outcomes.</li>
+    <li><strong>No clinical or regulatory standing.</strong> This does not substitute for the serum IgE testing, digestibility assays or regulatory review an actual novel-food submission requires.</li>
+  </ol>
+
+  <h2>Demo cases</h2>
+  <p>Pulled by accession, so nothing is hardcoded and every demo sequence traces to a real database entry.</p>
+  <table>
+    <tr><th>Sequence</th><th>Accession</th><th>Role in the demo</th></tr>
+    <tr><td>Ara h 2</td><td><a href="https://www.uniprot.org/uniprotkb/Q6PSU2">Q6PSU2</a></td><td>Major peanut allergen — positive control</td></tr>
+    <tr><td>Human GAPDH</td><td><a href="https://www.uniprot.org/uniprotkb/P04406">P04406</a></td><td>Housekeeping enzyme — negative control</td></tr>
+    <tr><td>Soy leghemoglobin C2</td><td><a href="https://www.uniprot.org/uniprotkb/P02236">P02236</a></td><td>The precision-fermentation heme protein in plant-based meat</td></tr>
+    <tr><td>β-lactoglobulin / Bos d 5</td><td><a href="https://www.uniprot.org/uniprotkb/P02754">P02754</a></td><td>The animal-free whey protein — and a known allergen</td></tr>
+  </table>
+
+</main>
+
+<footer class="wrap">
+  <p>AllerCheck is MIT-licensed. Reference data is UniProtKB, under <a href="https://www.uniprot.org/help/license">CC BY 4.0</a>.</p>
+  <p>Built as a weekend project. It has no clinical or regulatory standing, and the limitations above are part of the tool, not a disclaimer appended to it.</p>
+</footer>
+
+</body>
+</html>
