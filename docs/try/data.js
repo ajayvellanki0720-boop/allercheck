@@ -150,6 +150,60 @@ export async function loadAllergenDatabase(onStatus = () => {}) {
   };
 }
 
+/**
+ * Parse a reference set the visitor supplied themselves, so the page still
+ * works when it has no bundled copy and cannot reach UniProt. Accepts either
+ * the UniProt TSV that scripts/fetch_data.py caches, or a plain FASTA.
+ */
+export function parseUserDatabase(text, filename = "local file") {
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith(">")) return parseAllergenFasta(text, filename);
+  return parseUniprotTsv(text, `Loaded from ${filename}`);
+}
+
+/** Parse a FASTA reference set, keeping UniProt-style headers' accessions. */
+export function parseAllergenFasta(text, filename) {
+  const records = [];
+  const seen = new Set();
+  let header = null;
+  let chunks = [];
+
+  const flush = () => {
+    if (header === null) return;
+    const sequence = chunks.join("").toUpperCase().replace(/[^A-Z]/g, "");
+    if (sequence.length < 30 || seen.has(sequence)) return;
+    seen.add(sequence);
+    // sp|Q6PSU2|CONG7_ARAHY Conglutin-7 OS=Arachis hypogaea
+    const bar = header.split("|");
+    const accession = bar.length >= 3 ? bar[1] : header.split(/\s+/)[0];
+    const entryName = bar.length >= 3 ? bar[2].split(/\s+/)[0] : "";
+    const desc = header.slice(header.indexOf(" ") + 1);
+    const os = /OS=([^=]+?)(?:\s+[A-Z]{2}=|$)/.exec(desc);
+    const proteinName = desc.replace(/\s+[A-Z]{2}=.*$/, "").trim();
+    records.push({
+      accession,
+      entryName,
+      proteinName,
+      allergenName: extractAllergenName(proteinName),
+      organism: os ? os[1].trim() : "",
+      sequence,
+      source: `Loaded from ${filename}`,
+    });
+  };
+
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith(">")) {
+      flush();
+      header = line.slice(1).trim();
+      chunks = [];
+    } else {
+      chunks.push(line);
+    }
+  }
+  flush();
+  return records;
+}
+
 /** Fetch one sequence by accession, for the worked examples. */
 export async function fetchExample(accession) {
   const local = new URL(`data/${accession}.fasta`, import.meta.url).href;

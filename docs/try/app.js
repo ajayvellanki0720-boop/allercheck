@@ -1,5 +1,5 @@
 /** UI glue for the in-browser screen. All computation happens in worker.js. */
-import { EXAMPLES, fetchExample, loadAllergenDatabase } from "./data.js";
+import { EXAMPLES, fetchExample, loadAllergenDatabase, parseUserDatabase } from "./data.js";
 import { EPITOPE_K_STRICT, IDENTITY_THRESHOLD, WINDOW_SIZE, collapseRuns, parseFasta } from "./engine.js";
 
 const $ = (id) => document.getElementById(id);
@@ -31,18 +31,27 @@ function hideProgress() {
 }
 
 // ------------------------------------------------------------ bootstrapping
-async function boot() {
-  try {
-    const { records, origin, note } = await loadAllergenDatabase(setStatus);
+function startWorker(records, note) {
+  if (!worker) {
     worker = new Worker(new URL("worker.js", import.meta.url), { type: "module" });
     worker.onmessage = onWorkerMessage;
     worker.onerror = (e) => setStatus(`Worker error: ${e.message}`, true);
-    worker.postMessage({ type: "init", records });
-    $("dbnote").textContent = note;
-    window.__dbOrigin = origin;
+  }
+  worker.postMessage({ type: "init", records });
+  $("dbnote").textContent = note;
+  $("dbfallback").style.display = "none";
+}
+
+async function boot() {
+  try {
+    const { records, note } = await loadAllergenDatabase(setStatus);
+    startWorker(records, note);
   } catch (err) {
+    // Nothing bundled and UniProt unreachable. Rather than dead-end, let the
+    // visitor supply the reference set themselves; it is read in the page.
     setStatus(err.message, true);
     hideProgress();
+    $("dbfallback").style.display = "block";
   }
 }
 
@@ -212,6 +221,20 @@ $("file").addEventListener("change", async (e) => {
   seqEl.value = await f.text();
   runEl.disabled = !dbReady;
   setStatus(`Loaded ${f.name}.`);
+});
+
+$("dbpick").addEventListener("click", () => $("dbfile").click());
+$("dbfile").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  setStatus(`Reading ${f.name}\u2026`);
+  try {
+    const records = parseUserDatabase(await f.text(), f.name);
+    if (!records.length) throw new Error("No usable sequences found in that file.");
+    startWorker(records, `Loaded from ${f.name} in your browser.`);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
 });
 
 const exEl = $("examples");

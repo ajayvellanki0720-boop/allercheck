@@ -123,6 +123,18 @@
   <div class="status" id="status">Loading the allergen reference set&hellip;</div>
   <div class="bar" id="bar"><i></i></div>
 
+  <div class="err" id="dbfallback" style="display:none">
+    <p style="margin-top:0"><strong>No reference set loaded.</strong> This site has no
+    bundled copy and could not reach UniProt from your browser. You can point it at a
+    database file yourself and everything will work normally — nothing is uploaded, the
+    file is read in the page.</p>
+    <p style="margin-bottom:0">Use the TSV that <code>python scripts/fetch_data.py</code>
+    caches at <code>data/raw/uniprot_allergens.tsv</code>, or any FASTA of allergen
+    sequences.
+    <button id="dbpick" type="button" style="margin-left:8px">Choose database file</button>
+    <input type="file" id="dbfile" accept=".tsv,.txt,.fasta,.fa,.faa" style="display:none"></p>
+  </div>
+
   <h3>Or try a worked example</h3>
   <div class="examples" id="examples"></div>
 

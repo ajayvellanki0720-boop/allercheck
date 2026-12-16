@@ -295,11 +295,15 @@ Honesty about the build, matching the honesty the tool asks of its users:
   and highlighting rendered, negative case scored LOW, and the no-database path
   failed with a readable message rather than a broken page. It has not been
   exercised against the real UniProt data either.
-- **Whether a browser can fetch UniProt directly is unverified** — this
+- **Whether a browser can fetch UniProt directly is unverified.** This
   environment blocks the host, so the live-fetch fallback in `docs/try/data.js`
-  has never made a successful request. Run `python scripts/build_web_db.py` and
-  commit `docs/try/data/` to make the site self-contained and sidestep the
-  question entirely. Do that before the demo.
+  has never made a successful request, and UniProt's own API paper does not
+  document a CORS policy either way. Rather than guess, the page now has a
+  third path: if nothing is bundled *and* UniProt cannot be reached, it asks
+  the visitor for a database file and reads it in the page (UniProt TSV or
+  FASTA, both tested in headless Chrome). So the site works in every case.
+  Still, run `python scripts/build_web_db.py` and commit `docs/try/data/`
+  before a demo — that removes the question entirely.
 
 Run `python scripts/fetch_data.py && python scripts/screen.py examples/ara_h_2.fasta`
 first. Ara h 2 screened against a database that contains Ara h 2 must come back
