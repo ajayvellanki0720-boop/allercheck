@@ -1,11 +1,17 @@
-# Step 1-2 (rule-based MVP) needs nothing beyond the standard library.
-# Listed anyway so the test + UI layers install cleanly.
+# Core: the rule-based screen (80-mer identity scan + exact-match epitopes).
+numpy>=1.26
+
+# Tests
 pytest>=8.0
 
-# Step 5: UI
+# UI
 streamlit>=1.40
 
-# Step 3: embeddings (installed only after you approve the model download)
-# torch>=2.2           # CPU wheel: pip install torch --index-url https://download.pytorch.org/whl/cpu
-# fair-esm>=2.0.0
-# scikit-learn>=1.5
+# Embedding layer (optional — ESM-2 remote-homology signal).
+# Install these only after you approve the ~150 MB model download:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install transformers
+# allercheck/embed/esm_index.py loads the checkpoint through transformers
+# (AutoTokenizer / AutoModel), not through fair-esm.
+# torch>=2.2
+# transformers>=4.40
