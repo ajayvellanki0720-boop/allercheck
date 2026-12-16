@@ -1,5 +1,10 @@
-data/
+# Cached downloads at the project root only. The leading slash matters:
+# a bare "data/" would also match the allercheck/data/ source package and
+# docs/try/data/, silently dropping them from the repository.
+/data/
+
 __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+node_modules/

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><text y=%2213%22 font-size=%2213%22>%E2%9A%A0</text></svg>">
 <title>AllerCheck — allergenicity screening for novel proteins</title>
 <meta name="description" content="Paste a protein sequence, get an allergenic-risk score with the evidence behind it: which known allergen it resembles, the aligned region, the percent identity, and the source.">
 <style>
@@ -94,10 +95,12 @@
     <h1>AllerCheck</h1>
     <p class="tagline">Allergenicity screening for novel proteins — cultured meat, precision fermentation, engineered enzymes.</p>
     <div class="btns">
-      <a class="btn primary" href="#start">Get started</a>
+      <a class="btn primary" href="try/">Run it in your browser</a>
       <a class="btn" href="#method">How it works</a>
       <a class="btn" href="#limits">What it can't do</a>
     </div>
+    <p class="note" style="margin-top:14px">No install, no account, no server — the screen
+    runs in the page, and your sequence never leaves your machine.</p>
   </div>
 </header>
 
@@ -174,6 +177,11 @@
   </table>
 
   <h2 id="start">Get started</h2>
+  <p><strong><a href="try/">Run it in your browser</a></strong> — nothing to install. The
+  reference set loads into the page and the screen runs locally on your machine, so the
+  sequence you paste is never uploaded anywhere.</p>
+  <p>To run it locally instead, or to use the ESM-2 embedding layer (which the browser
+  version does not include):</p>
   <ol class="steps">
     <li>
       <strong>Install</strong>

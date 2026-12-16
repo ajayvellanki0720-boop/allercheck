@@ -25,7 +25,24 @@ look like anything that makes people sick?* — has no good open answer.
 
 AllerCheck is that first-pass answer, with its working shown.
 
-## Install
+## Run it without installing anything
+
+**[Open the browser version](https://ajayvellanki0720-boop.github.io/allercheck/try/)** —
+paste a sequence, get the score and the evidence. The rule-based screen is ported to
+JavaScript and runs entirely in the page: no server, no account, and the sequence you
+paste is never uploaded anywhere.
+
+The browser version covers signals 1 and 2 (the 80-mer identity rule and exact k-mer
+matching). The ESM-2 embedding layer is local-only — a 150 MB model download is not a
+"no install" experience, so the web version omits it rather than pretending otherwise,
+and says so in its score breakdown.
+
+`tests/test_engine.mjs` re-runs the Python suite's assertions against the JavaScript
+port (`node --test tests/test_engine.mjs`), so the two implementations cannot drift
+apart silently. Writing it caught three real divergences: dropped versus masked
+non-standard residues, and two rounding disagreements.
+
+## Install locally
 
 ```bash
 git clone https://github.com/<owner>/allercheck.git
@@ -235,18 +252,26 @@ allercheck/
     scoring/
       fusion.py            sub-scores, fusion rule, banding, caveats
     screen.py              top-level pipeline
-  app/streamlit_app.py     UI with highlighted risky regions
-  scripts/                 fetch_data.py, fetch_examples.py, screen.py
-  tests/                   61 tests, no network and no model weights needed
+  app/streamlit_app.py     local UI with highlighted risky regions
+  docs/
+    index.html             the project page (GitHub Pages)
+    try/                   the zero-install browser version
+      engine.js            the screen, ported to JavaScript
+      worker.js            runs it off the main thread
+      data.js              bundled reference set, or live UniProt fetch
+      app.js               UI
+  scripts/                 fetch_data.py, fetch_examples.py, screen.py, build_web_db.py
+  tests/                   61 Python tests + 37 JavaScript tests, all offline
 ```
 
 ## Tests
 
 ```bash
-python -m pytest tests/ -q
+python -m pytest tests/ -q          # 61 Python tests
+node --test tests/test_engine.mjs   # 37 JavaScript tests
 ```
 
-61 tests, all offline. They pin the arithmetic of the regulatory rule rather
+All offline. They pin the arithmetic of the regulatory rule rather
 than asserting anything biological: that 28/80 fails and 29/80 passes, that no
 window straddles two database entries, that unknown residues never count as
 matches, that random sequences do not clear the threshold, that the chunked scan
@@ -265,6 +290,16 @@ Honesty about the build, matching the honesty the tool asks of its users:
   unit-tested against a stub; its first real run will be on your machine.
 - Timings quoted anywhere (≈1.2 s for a 320 aa query against ~2,200 sequences)
   come from synthetic data of realistic size, not from the real set.
+- The browser version was driven end to end in headless Chrome against a
+  **synthetic** reference set: positive case scored 100/HIGH with the alignment
+  and highlighting rendered, negative case scored LOW, and the no-database path
+  failed with a readable message rather than a broken page. It has not been
+  exercised against the real UniProt data either.
+- **Whether a browser can fetch UniProt directly is unverified** — this
+  environment blocks the host, so the live-fetch fallback in `docs/try/data.js`
+  has never made a successful request. Run `python scripts/build_web_db.py` and
+  commit `docs/try/data/` to make the site self-contained and sidestep the
+  question entirely. Do that before the demo.
 
 Run `python scripts/fetch_data.py && python scripts/screen.py examples/ara_h_2.fasta`
 first. Ara h 2 screened against a database that contains Ara h 2 must come back

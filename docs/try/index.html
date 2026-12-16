@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><text y=%2213%22 font-size=%2213%22>%E2%9A%A0</text></svg>">
+<title>Run AllerCheck — allergenicity screening in your browser</title>
+<meta name="description" content="Paste a protein sequence and screen it against the known-allergen reference set, entirely in your browser. No install, no account, no server.">
+<style>
+  :root {
+    --bg:#fff; --bg-soft:#f6f8fa; --fg:#1f2328; --fg-soft:#59636e; --line:#d1d9e0;
+    --accent:#0969da; --low:#1a7f37; --med:#bf8700; --high:#cf222e;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0d1117; --bg-soft:#151b23; --fg:#e6edf3; --fg-soft:#9198a1;
+            --line:#3d444d; --accent:#4493f8; --low:#3fb950; --med:#d29922; --high:#f85149; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+         -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:900px; margin:0 auto; padding:0 24px; }
+  header { padding:40px 0 24px; border-bottom:1px solid var(--line); }
+  .back { font-size:.9rem; color:var(--fg-soft); text-decoration:none; }
+  .back:hover { color:var(--accent); }
+  h1 { font-size:2rem; margin:12px 0 8px; letter-spacing:-.02em; }
+  .sub { color:var(--fg-soft); margin:0; }
+  a { color:var(--accent); }
+  h2 { font-size:1.25rem; margin:36px 0 10px; }
+  h3 { font-size:1rem; margin:24px 0 8px; }
+  code,pre { font-family:var(--mono); font-size:.85em; }
+  .notice { border-left:4px solid var(--high); background:var(--bg-soft);
+            padding:14px 18px; border-radius:0 6px 6px 0; margin:24px 0; font-size:.95rem; }
+  .notice strong { color:var(--high); }
+  textarea { width:100%; min-height:130px; padding:12px; border:1px solid var(--line);
+             border-radius:6px; background:var(--bg-soft); color:var(--fg);
+             font-family:var(--mono); font-size:.8rem; resize:vertical; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:12px; }
+  button { font:inherit; font-size:.95rem; font-weight:600; padding:9px 18px; border-radius:6px;
+           border:1px solid var(--line); background:var(--bg-soft); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button:not(:disabled):hover { filter:brightness(1.08); }
+  .status { font-size:.9rem; color:var(--fg-soft); margin-top:12px; min-height:1.5em; }
+  .bar { height:4px; background:var(--bg-soft); border-radius:2px; overflow:hidden; margin-top:8px; display:none; }
+  .bar.on { display:block; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .15s; }
+  .examples { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:10px; margin-top:12px; }
+  .ex { text-align:left; padding:12px 14px; line-height:1.4; }
+  .ex b { display:block; font-size:.92rem; }
+  .ex span { display:block; font-size:.8rem; color:var(--fg-soft); font-weight:400; margin-top:3px; }
+  .scorecard { display:flex; gap:20px; align-items:flex-start; flex-wrap:wrap; margin:20px 0; }
+  .gauge { border:2px solid var(--line); border-radius:10px; padding:16px 24px; text-align:center; min-width:150px; }
+  .gauge .n { font:700 3rem/1 var(--mono); }
+  .gauge .o { font-size:.75rem; color:var(--fg-soft); }
+  .gauge .b { font-weight:700; font-size:1.2rem; margin-top:6px; letter-spacing:.04em; }
+  .LOW { color:var(--low); border-color:var(--low); }
+  .MEDIUM { color:var(--med); border-color:var(--med); }
+  .HIGH { color:var(--high); border-color:var(--high); }
+  .breakdown { flex:1; min-width:260px; font-size:.92rem; }
+  .breakdown li { margin-bottom:8px; }
+  .breakdown .off { color:var(--fg-soft); }
+  .seqbox { font-family:var(--mono); font-size:.78rem; line-height:2; letter-spacing:.5px;
+            background:var(--bg-soft); border:1px solid var(--line); border-radius:6px;
+            padding:12px; overflow-x:auto; white-space:pre; }
+  .gut { color:var(--fg-soft); }
+  .hl { background:rgba(207,34,46,.18); }
+  .ul { border-bottom:2px solid var(--high); font-weight:700; }
+  .key { font-size:.85rem; color:var(--fg-soft); margin:10px 0; }
+  details { border:1px solid var(--line); border-radius:6px; margin-bottom:8px; background:var(--bg-soft); }
+  summary { padding:10px 14px; cursor:pointer; font-size:.93rem; font-weight:600; }
+  details > div { padding:0 14px 14px; }
+  pre.aln { background:var(--bg); border:1px solid var(--line); border-radius:6px;
+            padding:12px; overflow-x:auto; font-size:.75rem; line-height:1.5; margin:10px 0 0; }
+  table { width:100%; border-collapse:collapse; font-size:.88rem; margin-top:8px; }
+  th,td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); }
+  th { font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; color:var(--fg-soft); }
+  td.mono { font-family:var(--mono); font-size:.8rem; }
+  .caveats { font-size:.9rem; }
+  .caveats li { margin-bottom:8px; }
+  .result { border-top:1px solid var(--line); padding-top:24px; margin-top:32px; }
+  .err { border-left:4px solid var(--high); background:var(--bg-soft); padding:14px 18px;
+         border-radius:0 6px 6px 0; margin:20px 0; font-size:.93rem; }
+  footer { margin-top:56px; padding:28px 0 48px; border-top:1px solid var(--line);
+           color:var(--fg-soft); font-size:.88rem; }
+  noscript { display:block; padding:16px; background:var(--bg-soft); border-radius:6px; margin:20px 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="back" href="../">&larr; AllerCheck</a>
+    <h1>Run it here</h1>
+    <p class="sub">Paste a protein sequence and screen it against the known-allergen
+    reference set. Everything runs in your browser — no install, no account, and your
+    sequence is never uploaded anywhere.</p>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <noscript>This page runs the screen in your browser, so it needs JavaScript enabled.</noscript>
+
+  <div class="notice">
+    <strong>A screening flag, not a diagnosis.</strong> A high score means this protein
+    resembles a known allergen enough to deserve testing — not that it causes allergy.
+    And a low score is <em>not</em> a safety claim: a genuinely novel protein with no
+    relative in the reference set scores low by construction.
+  </div>
+
+  <h2>1. Give it a sequence</h2>
+  <textarea id="seq" spellcheck="false" placeholder="Paste raw amino acids or FASTA, e.g.&#10;&gt;my_protein&#10;MAKLTILVALALFLLAAHASA..."></textarea>
+  <div class="row">
+    <button class="primary" id="run" disabled>Screen sequence</button>
+    <button id="clear">Clear</button>
+    <label class="back" style="margin-left:auto">
+      <input type="file" id="file" accept=".fasta,.fa,.faa,.txt" style="display:none">
+      <button id="pick" type="button">Upload FASTA</button>
+    </label>
+  </div>
+  <div class="status" id="status">Loading the allergen reference set&hellip;</div>
+  <div class="bar" id="bar"><i></i></div>
+
+  <h3>Or try a worked example</h3>
+  <div class="examples" id="examples"></div>
+
+  <div id="results"></div>
+
+</main>
+
+<footer class="wrap">
+  <p>The reference set is the UniProtKB allergen-keyword subset
+  (<code>(keyword:KW-0020) AND (reviewed:true)</code>).
+  <span id="dbnote"></span></p>
+  <p>Method, limitations and source: <a href="../">the AllerCheck page</a> and
+  <a href="https://github.com/ajayvellanki0720-boop/allercheck">the repository</a>.
+  The browser engine is a port of the Python package; both are checked against the
+  same test assertions.</p>
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
