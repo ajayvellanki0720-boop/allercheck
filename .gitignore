@@ -3,3 +3,10 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+
+# LaTeX build artefacts
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg

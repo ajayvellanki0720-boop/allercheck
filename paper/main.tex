@@ -1,0 +1,528 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,allcolors=blue]{hyperref}
+
+\title{AllerCheck: a transparent, open-source first-pass allergenicity
+screen for novel food proteins}
+
+% TODO(author): confirm name, affiliation and ORCID before posting.
+\author{%
+  \textbf{[AUTHOR NAME]}\\
+  \small [Affiliation]\\
+  \small ORCID: [ORCID]
+}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Proteins from precision fermentation, cultured meat and engineered enzymes are
+reaching the food supply faster than the practice of screening them. The
+bioinformatics step of the internationally agreed allergenicity assessment --- a
+sliding 80-residue window scanned against known allergens, flagged above 35\%
+identity, together with a short exact-match criterion --- is clearly specified,
+but awkward to run: the curated allergen databases are gated behind
+registration and manual download, and the output of the screen is an alignment
+dump rather than an answer. We present AllerCheck, an open-source tool that runs
+this screen against a scriptable, provenance-recorded reference set and returns
+a banded 0--100 risk score with the evidence that produced it: the matched
+allergen, the aligned region, the percent identity and the source accession.
+Alongside the two sequence-identity criteria, AllerCheck adds a protein language
+model signal (ESM-2) to reach homology that survives as structure rather than as
+literal residue matches, calibrated per query against composition-preserving
+shuffles of that same sequence so that amino-acid composition alone cannot raise
+a false alarm. The three signals are combined by an explicit, inspectable rubric
+rather than a fitted classifier, because no credible labelled negative set for
+``confirmed non-allergen'' exists and any accuracy figure derived from one would
+be an artifact of how the negatives were assembled. AllerCheck is a screening
+flag, not a clinical diagnosis and not a regulatory determination; in
+particular a low score is not a safety claim. Code, tests and documentation are
+at \url{https://github.com/ajayvellanki0720-boop/allercheck} under the MIT
+licence.
+\end{abstract}
+
+\noindent\textbf{Keywords:} food allergy; allergenicity assessment; novel foods;
+precision fermentation; protein language models; sequence similarity screening
+
+\section{Introduction}
+
+The set of proteins that people eat is growing quickly. Precision fermentation
+produces dairy and egg proteins without animals, cultured meat introduces
+scaffold and growth-factor proteins into food, and engineered enzymes appear as
+processing aids in products that never carried them before. Each of these
+proteins raises the same first question: does it resemble anything already known
+to make people ill?
+
+The internationally agreed answer to that question has a well-defined
+bioinformatics component. The FAO/WHO consultation of
+2001~\citep{faowho2001} and the Codex Alimentarius guideline that followed
+it~\citep{codex2003} specify a sequence-similarity screen against known
+allergens: a sliding window of 80 amino acids is compared against each allergen
+and a window sharing more than 35\% identity is treated as evidence of possible
+cross-reactivity, while an exact match of six or more contiguous residues is
+treated as a separate, weaker signal. The EFSA GMO Panel has since reviewed and
+refined this procedure~\citep{efsa2010}. The criteria are deliberately
+over-inclusive: they are designed to decide what needs testing, not to decide
+what is safe.
+
+Running the screen, however, is less straightforward than specifying it. The two
+reference sets the procedure assumes --- AllergenOnline, curated by the Food
+Allergy Research and Resource Program~\citep{allergenonline}, and
+COMPARE, curated by the HESI Protein Allergens, Toxins and Bioinformatics
+Committee~\citep{compare} --- are both free but both require a registration
+step and a manual, browser-driven download, which means a pipeline built on
+them cannot be reproduced by running a script. Existing tools that implement
+the Codex criteria, notably Allermatch~\citep{fiers2004}, return the alignments
+themselves; interpreting them is left to the user. Machine-learning allergenicity
+predictors such as AllerCatPro~\citep{nguyen2022} go further and return a
+verdict, but the basis of that verdict is correspondingly harder to audit, and
+all of them inherit the central difficulty of the field: there is no trustworthy
+set of proteins labelled as confirmed non-allergens, so the negative class in
+any training set is an assumption rather than an observation.
+
+AllerCheck occupies the gap between an alignment dump and an opaque verdict. It
+is an open-source command-line tool and web interface that:
+
+\begin{enumerate}
+  \item builds its reference set from the UniProtKB allergen-keyword subset via
+        a stable, no-registration API, recording the exact query and the
+        retrieval timestamp so that any result traces to the reference set that
+        produced it;
+  \item implements the 80-residue identity window and the exact-match criterion
+        directly, reporting the chance expectation alongside the noisier of the
+        two;
+  \item adds a calibrated protein-language-model signal for remote homology;
+  \item fuses the three into one banded score by an explicit rubric whose every
+        constant is a named, editable value rather than a fitted parameter; and
+  \item reports, with every score, the evidence and the caveats that apply to
+        it.
+\end{enumerate}
+
+We describe the method, state plainly what has and has not been validated, and
+argue that for a screening instrument of this kind the absence of a fitted
+model is a feature rather than an omission.
+
+\section{Methods}
+
+AllerCheck computes three independent signals from a query protein sequence and
+combines them into a single 0--100 score with a LOW/MEDIUM/HIGH band. Each
+signal is reported with the evidence behind it.
+
+\subsection{Reference allergen set}
+
+The reference set is the reviewed, allergen-annotated subset of
+UniProtKB~\citep{uniprot2025}, retrieved with the query
+\texttt{(keyword:KW-0020) AND (reviewed:true)} against the UniProtKB search
+endpoint. The retrieval is paged, cached locally, and accompanied by a
+\texttt{db\_meta.json} record containing the literal query string and the
+retrieval timestamp, so that a score can always be attributed to a specific
+version of the reference set. Entries shorter than 30 residues are discarded,
+because an 80-residue window rule is meaningless against a shorter fragment and
+short entries inflate spurious exact matches. Exactly duplicated sequences are
+collapsed to a single representative, preferring the entry carrying a WHO/IUIS
+allergen name so that the interface has an interpretable label to display.
+The retrieval of 2026-12-16 used for this paper returned 1{,}026 reviewed
+entries, of which 922 survived deduplication and the length filter: 225{,}314
+residues in total, spanning 280 source organisms, with a median length of
+169\,aa (range 30--1{,}912), and 753 of the 922 carrying a WHO/IUIS allergen
+designation.
+
+This choice is a deliberate trade-off. UniProt is, to our knowledge, the only
+allergen-annotated source with a stable, scriptable, registration-free API, so a
+UniProt-backed pipeline reproduces on any machine with network access. It is
+\emph{not} the curated regulatory reference set: the allergen-keyword subset
+omits entries that AllergenOnline and COMPARE contain, and anything absent from
+the reference set cannot be matched. AllerCheck therefore records a
+\texttt{source} field on every reference record, and provides a documented path
+for a user who has manually obtained either curated FASTA file to load it
+alongside or in place of the UniProt subset, so that mixed-provenance results
+remain attributable.
+
+\subsection{The 80-residue identity window}
+
+The Codex criterion asks for a sliding window of 80 amino acids scanned against
+known allergens, with windows above 35\% identity flagged. AllerCheck implements
+this as a vectorised ungapped diagonal scan: every 80-residue window of the query
+is compared against every 80-residue window of every reference entry at every
+alignment offset, counting positionwise identities. Two properties of the
+implementation matter for interpreting its output.
+
+First, \textbf{the scan is ungapped}, whereas the procedure as specified assumes
+gapped local alignment of the FASTA~\citep{pearson1988} or
+BLAST~\citep{altschul1990} family. An ungapped scan finds every ungapped match
+exactly, but under-reports homology that only aligns once a gap is opened. This
+is the principal departure of AllerCheck from the regulatory procedure, and it
+is conservative in a specific direction: the scan misses homology, it does not
+invent it. A query that clears the threshold under an ungapped scan would also
+clear it under a gapped one.
+
+Second, the concatenated-database representation is constructed so that
+\textbf{no window may straddle two reference entries}, which would otherwise
+manufacture chimeric matches at entry boundaries, and \textbf{non-standard
+residues} (X, B, Z, U, O and stop characters) never count as an identity match,
+so sequences containing ambiguity codes cannot accumulate identity for free.
+
+\subsection{Exact shared stretches}
+
+The Codex decision tree also treats an exact match of six or more contiguous
+residues as evidence of a shared linear IgE epitope. Taken literally this
+criterion is noisy at the scale of any realistic reference set. For a query of
+length $L$ against a reference set of $N$ residues, the first-order expected
+number of chance 6-mer matches is $(L-5)\,N/20^{6}$, which for a 335-residue
+query against the 225{,}314-residue reference set used here is approximately
+1.1 --- that is, a typical query is expected to produce a 6-mer ``hit'' by
+chance alone. AllerCheck therefore reports the criterion in a form that makes
+its noisiness visible:
+
+\begin{itemize}
+  \item 8-mer and 6-mer matches are reported \emph{separately}, because an exact
+        8-mer is genuinely surprising (the same calculation gives an expectation
+        of $\approx 3 \times 10^{-3}$) while an exact 6-mer usually is not;
+  \item the analytic chance expectation for a query of length $L$ against a
+        reference set of $N$ residues is printed alongside the observed 6-mer
+        count, so the user can see whether the observed count exceeds it;
+  \item overlapping matches are collapsed into maximal shared stretches, so a
+        20-residue shared region is reported as one finding rather than as
+        thirteen overlapping 8-mers; and
+  \item evidence consisting only of 6- or 7-mer matches contributes almost
+        nothing to the final score.
+\end{itemize}
+
+\subsection{Calibrated embedding similarity}
+
+The identity criteria see only homology that survives as literal residue
+matches. Proteins can share a fold, a surface, and cross-reactive conformational
+epitopes well below 35\% identity. To reach that regime AllerCheck embeds
+sequences with ESM-2~\citep{lin2023}, using the
+\texttt{esm2\_t12\_35M\_UR50D} checkpoint (12 layers, 480 dimensions,
+$\approx$35M parameters, $\approx$150\,MB) --- the smallest released checkpoint
+whose embeddings still separate protein families usefully, chosen so that the
+tool runs on a laptop without a GPU. Representations are mean-pooled over real
+residue positions only, with beginning-of-sequence, end-of-sequence and padding
+tokens masked out, and L2-normalised, so that cosine similarity is an exact dot
+product. Nearest-neighbour search over the embedded reference set is performed
+as a dense matrix multiplication rather than through an approximate index; for a
+few thousand vectors this is both exact and faster, and an approximate index
+would only earn its cost past roughly $10^6$ vectors.
+
+\paragraph{The per-query shuffle null.}
+A raw cosine similarity between protein embeddings is not interpretable on its
+own. Embedding space is not uniformly occupied, and amino-acid composition alone
+inflates similarity between unrelated sequences --- a hydrophobic,
+cysteine-rich query will sit closer to a cysteine-rich allergen than chance in a
+sequence-order sense would suggest. AllerCheck therefore computes a null
+distribution \emph{for each query individually}: it generates
+$N_{\text{shuffle}} = 16$ random permutations of the query's own residues, which
+destroys sequence order while preserving composition exactly, embeds each of
+them, and searches the reference set with each. The reported signal is the
+number of standard deviations by which the real query's best similarity exceeds
+the mean of its own shuffled nulls,
+\begin{equation}
+  z \;=\; \frac{s_{\text{real}} - \mu_{\text{shuffled}}}
+               {\sigma_{\text{shuffled}}},
+\end{equation}
+which answers the question that matters: \emph{how much closer to the allergen
+set is this sequence than something with exactly this composition would be by
+chance?} A composition-biased sequence therefore does not automatically look
+alarming.
+
+The threshold below which the signal is treated as absent is set at $z = 3.0$
+rather than the conventional $2.0$. The null is estimated from only 16 samples,
+so $\sigma_{\text{shuffled}}$ is itself a noisy estimate, and unrelated
+sequences land just past two standard deviations often enough to matter. The
+signal saturates at $z = 8.0$.
+
+\subsection{Fusion and banding}
+
+Each signal is mapped to a 0--100 sub-score with explicitly named anchors.
+Clearing the regulatory identity threshold at all enters at 45 and saturates at
+70\% identity; an exact 8-mer enters at 40 and a 20-residue exact stretch
+saturates; 6- or 7-mer-only evidence is capped at 15. The sub-scores carry
+trust weights --- identity 0.50, embedding 0.30, epitope 0.20 --- expressed
+relative to the most trusted signal. They are combined as
+\begin{equation}
+  \text{final} \;=\; s_{\max} \;+\;
+  \left(1 - \frac{s_{\max}}{100}\right)\, \gamma \,
+  \overline{s_{\text{others}}},
+  \qquad \gamma = 0.5,
+\end{equation}
+that is, \emph{the strongest single signal, raised as the others agree with it}.
+Agreement increases the score but is never required, because any one of these
+screens can be the only one that fires for a genuine homolog: a remote homolog
+below 35\% identity is invisible to the identity rule by construction, and a
+short highly similar region may be the only trace of a shared epitope.
+
+Three consequences of this rule are intentional commitments rather than
+side-effects. Clearing the regulatory \mbox{$>$35\%}-over-80-residues threshold
+lands in MEDIUM at minimum and \textbf{can never be banded LOW}, whatever the
+other signals say. Epitope evidence on its own \textbf{cannot reach HIGH}: a
+shared exact stretch with no window homology is suggestive, not damning. And if
+the embedding layer is disabled --- it is optional, since it is the only
+component requiring a deep-learning runtime --- its weight is \emph{dropped}
+from the denominator rather than counted as a zero, so that turning the layer
+off does not silently depress scores. Bands are LOW ($\leq 33$),
+MEDIUM ($\leq 66$) and HIGH ($> 66$).
+
+\subsection{Why there is no fitted classifier}
+\label{sec:noclassifier}
+
+AllerCheck contains no trained model and no training set, and this is a design
+decision rather than a limitation of effort. A supervised classifier over these
+same features would be straightforward to fit and would report an impressive
+accuracy. It would also be close to meaningless, because the negative class
+cannot be assembled honestly: there is no curated set of proteins confirmed not
+to be allergens, only proteins for which no allergy has been reported, which is
+a statement about the history of clinical observation rather than about the
+protein. Any reported sensitivity or specificity would therefore be an artifact
+of how the negatives were chosen --- typically by sampling SwissProt, which
+makes the task easy for reasons that have nothing to do with allergenicity.
+
+The alternative we adopt is a transparent rubric. Every constant above lives in
+a single configuration module and can be disagreed with, changed, and re-run. We
+regard a screening instrument whose judgements are legible and contestable as
+more useful than one whose judgements are accurate against a benchmark nobody
+should believe.
+
+\section{Implementation and availability}
+
+AllerCheck is written in Python (3.11 or later). The rule-based screen depends
+only on NumPy; the embedding layer additionally requires PyTorch and the ESM-2
+checkpoint, and is installed and enabled separately. The tool is usable as a
+command-line script, as a Python API, and through a Streamlit interface that
+highlights the matched regions within the query sequence. The test suite
+comprises 61 tests that run offline, without network access or model weights:
+they pin the arithmetic of the regulatory rule rather than asserting anything
+biological --- that 28 identities in 80 fails and 29 passes, that no window
+straddles two reference entries, that non-standard residues never match, that
+random sequences do not clear the threshold, that the chunked scan agrees with
+the unchunked scan, and that a result clearing the identity threshold is never
+banded LOW. The embedding layer is tested against an injected stub embedder, so
+the calibration and caching logic is covered without downloading weights.
+
+Reproducing the embedding layer requires two installations beyond
+\texttt{requirements.txt}, which lists PyTorch and Transformers as commented
+opt-in lines so that the rule-based screen installs without a deep-learning
+runtime: \texttt{pip install torch} and \texttt{pip install transformers}.
+
+Source, documentation and issue tracker:
+\url{https://github.com/ajayvellanki0720-boop/allercheck}, MIT licence.
+Reference data is UniProtKB, distributed under CC BY 4.0.
+
+\section{Demonstration}
+
+We illustrate the output on four sequences, each retrieved by accession so that
+every reported number traces to a specific database entry
+(Table~\ref{tab:demo}). They span the cases a novel-food team actually meets: a
+major allergen as a positive control, an unrelated housekeeping enzyme as a
+negative control, and the two proteins at the centre of current
+precision-fermentation products. All runs are against the 922-sequence
+reference set retrieved on 2026-12-16, on a 2024 Apple-silicon laptop, CPU only
+(Python 3.13.18, NumPy 2.5.5, PyTorch 2.15.0, Transformers 5.27.1).
+
+\begin{table}[ht]
+\centering
+\caption{Demonstration sequences and rule-based screening outcome against the
+922-sequence reference set. ``Best identity'' is the highest identity achieved
+by any 80-residue window; the regulatory threshold is 35\%. $E_6$ is the
+first-order chance expectation of 6-mer matches for a query of that length,
+given for comparison with the observed count. Timings are the rule-based screen
+only.}
+\label{tab:demo}
+\small
+\begin{tabular}{llrrrrr}
+\toprule
+Accession & Protein & Len. & Best identity & 8-mers & 6-mers ($E_6$) & Time \\
+\midrule
+Q6PSU2 & Ara h 2                      & 172 & 100.0\%$^{\dagger}$ & 5 & 23 \ (0.58) & 0.65\,s \\
+P04406 & Human GAPDH                  & 335 & none cleared        & 0 &  1 \ (1.14) & 0.51\,s \\
+P02236 & Soy leghemoglobin C2         & 145 & none cleared        & 0 &  1 \ (0.48) & 0.30\,s \\
+P02754 & $\beta$-lactoglobulin        & 178 & 100.0\%$^{\dagger}$ & 1 &  9 \ (0.60) & 0.33\,s \\
+\bottomrule
+\end{tabular}
+
+\vspace{2pt}
+\footnotesize $^{\dagger}$Self-match: this protein is itself a member of the
+reference set. See the caveat below.
+\end{table}
+
+Two of these results must be read carefully. Ara h 2 and bovine
+$\beta$-lactoglobulin are both \emph{present in the reference set}, so their
+100\% identity hits are self-matches. They demonstrate that the retrieval,
+indexing, window scan and scoring are correctly wired together --- which is
+exactly what a positive control is for --- and they demonstrate nothing about
+the tool's power to detect homology it has not already memorised. We state this
+plainly because a table of two perfect scores invites the opposite reading.
+
+The substantive result is the negative one. Human GAPDH and soy leghemoglobin
+both screen clean: no 80-residue window anywhere in the reference set clears
+35\% identity, no exact 8-mer is shared, and each returns a single 6-mer match
+against chance expectations of 1.14 and 0.48 respectively --- that is, exactly
+the number of 6-mer hits one should expect from unrelated sequences, which is
+why the tool reports the expectation alongside the count and weights 6-mer-only
+evidence at almost nothing.
+
+These are worked examples, not a benchmark. Four sequences, two of them
+self-matches, establish that the pipeline behaves as specified on cases whose
+answers are known; they establish nothing about sensitivity or specificity, and
+we report no such figures.
+
+\paragraph{Acceptance test.}
+The tool's acceptance criterion is that Ara h 2, screened against a reference
+set containing Ara h 2, must return 100\% identity and band HIGH. On the
+2026-12-16 run it returns a best identity of 100.0\% against Ara h 2 (Q6PSU2),
+a fused score of 100.0, and band HIGH, with component sub-scores of 100.0
+(identity, weight 0.50), 100.0 (epitope, 0.20) and 56.4 (embedding, 0.30), in
+1.10\,s with the embedding layer active.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_pipeline.pdf}
+\caption{The AllerCheck pipeline. A query sequence is scanned against the
+reference allergen set by three independent signals --- the 80-residue identity
+window, exact shared stretches, and calibrated embedding similarity --- which
+are fused into a banded score reported together with the evidence that produced
+it. Numbers on the fusion edges are the signals' trust weights.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{The calibration is what makes the embedding signal usable}
+
+Figure~\ref{fig:shufflenull} shows why the per-query shuffle null is not a
+refinement but a requirement. Human GAPDH --- a housekeeping enzyme with no
+allergen relation --- has a nearest neighbour among all 922 reference allergens
+at a raw cosine similarity of \textbf{0.976}, to salmon $\beta$-parvalbumin
+(Sal s 3.0101). Reported as a raw similarity that number is alarming, and would
+be indefensible as a screening output. But GAPDH's own 16-shuffle null has a
+mean of 0.9774: the real sequence sits \emph{below} the mean of its own
+composition-matched nulls, giving $z = -0.11$ and an embedding sub-score of
+zero. Ara h 2, by contrast, reaches a raw cosine of 1.0000 against a null mean
+of 0.9428 $\pm$ 0.0098, giving $z = +5.82$.
+
+The two cases are separated by 0.024 on the raw cosine axis and by 5.93 on the
+calibrated axis. The discrimination exists only after calibration. This also
+makes concrete why the signal's floor is set at $z = 3.0$ rather than the
+conventional 2.0: the null standard deviation is itself estimated from only 16
+samples, so the floor must absorb the uncertainty in the estimate as well as
+the spread of the null.
+
+Building the embedding index for the 922-sequence reference set took 137\,s on
+CPU and caches to 1.77\,MB, after which it is reused across queries.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_shuffle_null.pdf}
+\caption{Per-query calibration of the embedding signal, from the 2026-12-16 run.
+\textbf{Left, centre:} for each query, 16 composition-preserving shuffles of the
+query itself are embedded and searched against the reference set, giving a null
+distribution (shaded, mean $\pm$ 1, 2, 3 s.d.) against which the real
+sequence's best similarity (diamond) is scored in standard deviations. The two
+panels share a scale. Human GAPDH's best raw similarity of 0.976 is high in
+absolute terms but falls below its own null mean, so the calibrated signal is
+zero. \textbf{Right:} the same two queries on the raw-cosine axis (left scale)
+and the calibrated axis (right scale). A homolog and a non-homolog are
+separated by 0.024 raw and by 5.93 calibrated; the dashed line is the $z = 3$
+floor below which the signal is treated as absent.}
+\label{fig:shufflenull}
+\end{figure}
+
+\section{Validation status}
+\label{sec:validation}
+
+We state explicitly what has been verified and what has not, matching the
+honesty the tool asks of its own users.
+
+The logic of the screen is covered by the 61-test offline suite described
+above. On 2026-12-16 the pipeline was additionally run end to end on real data
+for the first time: the reference set was retrieved live from UniProtKB (1{,}026
+entries, 922 after filtering), the ESM-2 checkpoint was loaded and produced
+480-dimensional embeddings for the full reference set, the four demonstration
+sequences were fetched by accession, and the acceptance test passed as
+described above. The figures and table in this paper are from that run.
+
+Beyond that, AllerCheck has not been evaluated against any labelled benchmark,
+and for the reasons given in Section~\ref{sec:noclassifier} we do not believe a
+trustworthy one currently exists. No sensitivity, specificity or discrimination
+figures are reported anywhere in this paper, and none should be inferred from
+the demonstration cases --- in particular not from the two self-matches in
+Table~\ref{tab:demo}.
+
+\section{Limitations}
+
+\begin{enumerate}
+  \item \textbf{A low score is not a safety claim.} A genuinely novel protein
+        with no relative in the reference set scores LOW \emph{by construction}.
+        This is precisely the blind spot the tool cannot see past, and it is the
+        case that novel-food screening cares most about. Sequence similarity
+        screening answers ``does this resemble a known allergen'', never ``is
+        this safe''.
+  \item \textbf{Sequence similarity is not allergenicity.} Cross-reactivity
+        depends on conformational epitopes, digestive stability, dose, route of
+        exposure, the food matrix and the individual. None of that is present in
+        a sequence.
+  \item \textbf{The reference set is not the regulatory one.} The UniProt
+        allergen-keyword subset omits entries present in AllergenOnline and
+        COMPARE. Anything absent from the reference set cannot be matched.
+  \item \textbf{The identity scan is ungapped}, and therefore under-reports
+        gap-dependent homology relative to the gapped alignment the procedure
+        assumes.
+  \item \textbf{The 6-mer criterion is largely noise}, which is why it is
+        reported separately and alongside its chance expectation.
+  \item \textbf{The embedding signal is calibrated, not validated.} The shuffle
+        null makes the signal comparable across queries. It does not establish
+        that embedding proximity predicts cross-reactivity; that would require
+        the labelled benchmark this project does not have.
+  \item \textbf{The score's constants are reasoned, not fitted.} They encode
+        judgement about which evidence deserves weight. They are not measured
+        from outcomes.
+  \item \textbf{No clinical or regulatory standing.} AllerCheck does not
+        substitute for the serum IgE testing, digestibility assays or regulatory
+        review that an actual novel-food submission requires.
+\end{enumerate}
+
+\section{Conclusion and future work}
+
+AllerCheck makes the bioinformatics component of allergenicity screening
+runnable as a script and readable as an answer, without obscuring how that
+answer was reached. The immediate extensions are a gapped alignment mode, so
+that the identity criterion matches the regulatory procedure exactly rather
+than conservatively, and loaders for the AllergenOnline and COMPARE FASTA
+distributions so that users who have accepted those licences can screen against
+the curated reference sets while retaining provenance.
+
+The substantive open problem is the one that motivated the absence of a fitted
+model. A benchmark for allergenicity prediction requires a negative class that
+can be defended, and assembling one --- plausibly from proteins with documented
+high-exposure dietary history and no reported sensitisation, rather than from
+arbitrary database sampling --- would do more for the field than another
+classifier trained on the negatives we currently have.
+
+\section*{Data and code availability}
+
+All code is at \url{https://github.com/ajayvellanki0720-boop/allercheck} (MIT).
+The reference allergen set is retrieved from UniProtKB at run time by
+\texttt{scripts/fetch\_data.py}; the exact query and retrieval timestamp are
+written to \texttt{data/db\_meta.json} with every build so that results are
+reproducible against a specific reference-set version. The demonstration
+sequences are fetched by accession by \texttt{scripts/fetch\_examples.py} and
+are not redistributed.
+
+\section*{Conflicts of interest}
+
+% TODO(author): confirm.
+None declared.
+
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+
+\end{document}

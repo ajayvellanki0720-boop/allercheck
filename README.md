@@ -254,21 +254,44 @@ agrees with the unchunked one, and that clearing the threshold is never banded
 LOW. The embedding layer is tested against an injected stub embedder, so the
 calibration and caching logic is covered without downloading weights.
 
-### What has not been verified
+### Validation status
 
-Honesty about the build, matching the honesty the tool asks of its users:
+Honesty about the build, matching the honesty the tool asks of its users.
 
-- The pipeline has been run end to end against a **synthetic** reference
-  database, not the real UniProt download. The environment it was built in
-  blocks `rest.uniprot.org`, `huggingface.co` and `download.pytorch.org`.
-- The **real ESM-2 weights have never been loaded**. The embedding code is
-  unit-tested against a stub; its first real run will be on your machine.
-- Timings quoted anywhere (≈1.2 s for a 320 aa query against ~2,200 sequences)
-  come from synthetic data of realistic size, not from the real set.
+**Verified on 2026-12-16**, the first end-to-end run on real data (macOS,
+Apple silicon, CPU only; Python 3.13.18, NumPy 2.5.5, PyTorch 2.15.0,
+Transformers 5.27.1):
 
-Run `python scripts/fetch_data.py && python scripts/screen.py examples/ara_h_2.fasta`
-first. Ara h 2 screened against a database that contains Ara h 2 must come back
-at 100% identity and HIGH; if it does not, something is wrong with the download.
+- The reference set was downloaded live from UniProtKB: 1,026 reviewed entries,
+  **922** after deduplication and the 30 aa filter, 225,314 residues, 280
+  organisms, median length 169 aa.
+- The **real ESM-2 weights were loaded** and embedded the full reference set.
+  Index build took 137 s on CPU and caches to 1.77 MB.
+- **The acceptance test passes.** Ara h 2 returns 100.0% identity against
+  Ara h 2 (Q6PSU2), score 100.0, band **HIGH**.
+- Rule-based screens of the four demo sequences took 0.30–0.65 s each; 1.10 s
+  with the embedding layer active.
+
+**Still not verified:**
+
+- No evaluation against any labelled benchmark, and by design there is no
+  fitted model to evaluate. No accuracy, sensitivity or specificity figure is
+  claimed anywhere, and none should be inferred from the demo cases.
+- Two of the four demo cases (Ara h 2, β-lactoglobulin) are **in** the
+  reference set, so their 100% hits are self-matches. They show the pipeline is
+  correctly wired, not that it detects homology it has not already memorised.
+- The embedding signal is calibrated, not validated: the shuffle null makes
+  scores comparable across queries, but nothing here establishes that embedding
+  proximity predicts cross-reactivity.
+
+To reproduce, run `python scripts/fetch_data.py` then
+`python scripts/screen.py examples/ara_h_2.fasta` (add `--embeddings` for the
+ESM-2 layer, which needs `pip install torch transformers`).
+
+## Paper
+
+A tool paper describing the method is in [`paper/`](paper/) — LaTeX source,
+bibliography and figures, all generated from the 2026-12-16 run.
 
 ## Licence
 

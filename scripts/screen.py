@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""Screen a sequence against the cached allergen database (rule-based only).
+"""Screen a sequence against the cached allergen database.
+
+Prints the fused 0-100 score and LOW/MEDIUM/HIGH band, the component
+breakdown, and the evidence behind each signal.
 
 Usage:
     python scripts/screen.py examples/ara_h_2.fasta
     python scripts/screen.py --seq MAKLTILVALALFLL...
+    python scripts/screen.py --embeddings examples/ara_h_2.fasta
     echo ">x\\nMAKL..." | python scripts/screen.py -
+
+The ESM-2 remote-homology layer is off by default because it needs torch and
+transformers and a ~150 MB checkpoint. --embeddings turns it on.
 """
 from __future__ import annotations
 
@@ -19,6 +26,7 @@ from allercheck.data import loader                        # noqa: E402
 from allercheck.data.models import ScreenResult           # noqa: E402
 from allercheck.matchers import epitope                   # noqa: E402
 from allercheck.matchers.index import get_index           # noqa: E402
+from allercheck.scoring import fusion                      # noqa: E402
 
 BAR = "-" * 72
 
@@ -26,6 +34,16 @@ BAR = "-" * 72
 def render(result: ScreenResult, top: int = 3, context: int = 0) -> str:
     q = result.query
     out = [BAR, f"QUERY  {q.name}   ({len(q.sequence)} aa)", BAR]
+
+    breakdown = fusion.fuse(result)
+    out.append(f"\n  SCORE  {breakdown.score:>5.1f} / 100      {breakdown.band}")
+    for c in breakdown.components:
+        if c.available:
+            out.append(f"         {c.name:<10} {c.subscore:>5.1f}  (weight {c.weight:.2f})"
+                       f"  {c.explanation}")
+        else:
+            out.append(f"         {c.name:<10}     -  unavailable, weight dropped"
+                       f"  {c.explanation}")
 
     out.append(f"\n80-mer identity screen  (>{config.IDENTITY_THRESHOLD:.0%} over "
                f"{config.WINDOW_SIZE} aa)")
@@ -78,6 +96,9 @@ def main() -> int:
     ap.add_argument("path", nargs="?", help="FASTA file, or - for stdin")
     ap.add_argument("--seq", help="raw amino-acid sequence")
     ap.add_argument("--top", type=int, default=3, help="evidence rows to show (default 3)")
+    ap.add_argument("--embeddings", action="store_true",
+                    help="enable the ESM-2 remote-homology layer "
+                         "(needs torch + transformers, downloads ~150 MB once)")
     args = ap.parse_args()
 
     if args.seq:
@@ -97,8 +118,21 @@ def main() -> int:
     index = get_index()
     print(f"Reference set: {index.n_records:,} allergen sequences, "
           f"{index.n_residues:,} residues\n")
+
+    embedding_index = None
+    if args.embeddings:
+        from allercheck.embed import esm_index as esm
+
+        try:
+            embedding_index = esm.EmbeddingIndex.build(index.records)
+        except (RuntimeError, ImportError) as exc:
+            print(f"Embedding layer unavailable ({exc}); continuing without it.\n",
+                  file=sys.stderr)
+
     for qs in queries:
-        print(render(screen.screen_sequence(qs, index=index), top=args.top))
+        result = screen.screen_sequence(qs, index=index,
+                                        embedding_index=embedding_index)
+        print(render(result, top=args.top))
         print()
     return 0
 
