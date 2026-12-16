@@ -82,7 +82,7 @@ def test_threshold_is_strictly_greater_than_35_percent():
 
     assert not window.scan_windows(base, index=idx(subject_with(28))), "35.0% must not pass"
     hits = window.scan_windows(base, index=idx(subject_with(29)))
-    assert hits and hits[0].identity_pct == 36.2
+    assert hits and hits[0].identity_pct == 36.3
 
 
 def test_sequence_shorter_than_window_yields_nothing():

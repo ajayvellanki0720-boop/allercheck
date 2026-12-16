@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, asdict
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 
@@ -59,7 +60,9 @@ class WindowHit:
 
     @property
     def identity_pct(self) -> float:
-        return round(self.identity * 100, 1)
+        # Round half away from zero rather than Python's banker's rounding, so
+        # this agrees with the browser engine on every displayed percentage.
+        return float(Decimal(self.identity * 100).quantize(Decimal("0.1"), ROUND_HALF_UP))
 
 
 @dataclass

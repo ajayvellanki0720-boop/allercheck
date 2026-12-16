@@ -26,6 +26,7 @@ screens can be the only one that fires for a genuine homolog.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from decimal import Decimal, ROUND_HALF_UP
 
 from .. import config
 from ..data.models import ScreenResult
@@ -193,7 +194,9 @@ def fuse(result: ScreenResult) -> ScoreBreakdown:
     strongest = min(100.0, weighted[strongest_name])
     others = [v for n, v in weighted.items() if n != strongest_name]
     lift = (1 - strongest / 100.0) * CORROBORATION * (sum(others) / len(others)) if others else 0.0
-    score = round(min(100.0, strongest + lift), 1)
+    score = float(Decimal(min(100.0, strongest + lift)).quantize(
+        Decimal("0.1"), ROUND_HALF_UP
+    ))
 
     caveats = [
         "This is a screening flag, not a clinical diagnosis, and not a regulatory "
